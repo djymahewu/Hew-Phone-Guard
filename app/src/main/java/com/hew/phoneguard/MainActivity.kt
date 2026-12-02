@@ -47,7 +47,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             var refresh by remember { mutableIntStateOf(0) }
-            var monitoring by remember { mutableStateOf(false) }
+            var monitoring by remember {
+                mutableStateOf(getSharedPreferences("health_alerts", MODE_PRIVATE).getBoolean("monitoring_enabled", false))
+            }
             val batteryIntent = remember(refresh) {
                 registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             }
@@ -77,24 +79,31 @@ class MainActivity : ComponentActivity() {
                         Metric("Battery", if (battery >= 0) "$battery%" else "Unavailable", if (charging) "Charging" else "Not charging")
                         Metric("Battery temperature", if (temp >= 0) "%.1f °C".format(temp / 10f) else "Unavailable", "Sensor reading provided by Android")
                         Metric("Available storage", "%.2f GB".format(freeStorageGb), "Free internal storage")
-                        Metric("Available memory", "%.2f GB".format(freeRamGb), if (memory.lowMemory) "Android reports low memory" else "Android does not report critical memory pressure")
+                        Metric("Available memory", "%.2f GB".format(freeRamGb), if (memory.lowMemory) "Android reports low memory" else "No critical memory pressure reported")
                         Metric("Monitoring", if (monitoring) "Scheduled checks enabled" else "Not enabled", "Android may delay checks to save battery")
                         Button(
                             onClick = {
-                                enableMonitoring()
-                                monitoring = true
+                                if (monitoring) {
+                                    WorkManager.getInstance(this@MainActivity).cancelUniqueWork("hew_phone_health_checks")
+                                    getSharedPreferences("health_alerts", MODE_PRIVATE).edit().putBoolean("monitoring_enabled", false).apply()
+                                    monitoring = false
+                                } else {
+                                    enableMonitoring()
+                                    getSharedPreferences("health_alerts", MODE_PRIVATE).edit().putBoolean("monitoring_enabled", true).apply()
+                                    monitoring = true
+                                }
                                 refresh++
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF087FC1))
-                        ) { Text("ENABLE HEALTH ALERTS") }
+                            colors = ButtonDefaults.buttonColors(containerColor = if (monitoring) Color(0xFF9C3B48) else Color(0xFF087FC1))
+                        ) { Text(if (monitoring) "STOP HEALTH ALERTS" else "ENABLE HEALTH ALERTS") }
                         Button(
                             onClick = { refresh++ },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF26364D))
                         ) { Text("REFRESH DEVICE STATUS") }
                         Text(
-                            "Checks run periodically (minimum interval 15 minutes), not continuously. Android controls scheduling and may delay checks. This app cannot prevent hardware faults, inspect every app crash, or guarantee against shutdowns.",
+                            "Checks run periodically (minimum interval 15 minutes), not continuously. Android controls scheduling and may delay checks. Battery-drain warnings compare readings between checks. This app cannot prevent hardware faults, inspect every app crash, or guarantee against shutdowns.",
                             color = Color(0xFFB0BEC5), fontSize = 11.sp
                         )
                     }
